@@ -1,0 +1,61 @@
+{%- comment -%}
+  Bloque "Te sugerimos" del cajón del carrito (Almacén Recurrente).
+  Réplica VISUAL de una sola regla del componente Python de la Fase 2: el complemento por
+  etiqueta "complemento:SKU". No aplica promociones, descuentos ni topes; eso vive en el
+  componente Python. Las sugerencias no suman al total: solo se agregan al pulsar ✔.
+  Liquid entrega las líneas del carrito con sus etiquetas; assets/ar-sugerencias.js resuelve
+  cada SKU con la búsqueda predictiva de la tienda y decide qué mostrar.
+{%- endcomment -%}
+{%- comment -%}
+  El <script> de assets/ar-sugerencias.js se carga en snippets/cart-drawer.liquid, que se dibuja
+  en todas las páginas: si se cargara aquí, una página que abre con el carrito vacío no lo tendría
+  (los <script> que el tema inserta al refrescar el cajón no se ejecutan).
+{%- endcomment -%}
+{%- if cart.item_count > 0 -%}
+  <ar-sugerencias class="ar-sugerencias" hidden>
+    <script type="application/json" data-ar-carrito>
+      {
+        "lineas": [
+          {%- for item in cart.items -%}
+            {
+              "variantId": {{ item.variant_id | json }},
+              "sku": {{ item.sku | json }},
+              "titulo": {{ item.product.title | json }},
+              "etiquetas": {{ item.product.tags | json }}
+            }{%- unless forloop.last -%},{%- endunless -%}
+          {%- endfor -%}
+        ],
+        "formatoMoneda": {{ shop.money_format | json }},
+        "raiz": {{ routes.root_url | json }}
+      }
+    </script>
+    <h3 class="ar-sugerencias__titulo">Te sugerimos</h3>
+    <ul class="ar-sugerencias__lista" role="list"></ul>
+  </ar-sugerencias>
+{%- endif -%}
+
+{% stylesheet %}
+  .ar-sugerencias {
+    display: block;
+    margin: var(--gap-xl, 16px) var(--cart-drawer-padding, 16px) 0;
+    padding: 12px 14px;
+    border: 1px solid rgb(var(--color-foreground-rgb) / 0.15);
+    border-radius: 8px;
+    background: rgb(var(--color-foreground-rgb) / 0.03);
+  }
+  .ar-sugerencias[hidden] { display: none; }
+  .ar-sugerencias__titulo { margin: 0 0 8px; font-size: 1rem; }
+  .ar-sugerencias__lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  .ar-sugerencias__item { display: flex; align-items: center; gap: 10px; }
+  .ar-sugerencias__info { flex: 1; min-width: 0; line-height: 1.3; }
+  .ar-sugerencias__nombre { font-weight: 600; }
+  .ar-sugerencias__motivo { font-size: 0.85em; opacity: 0.75; }
+  .ar-sugerencias__precio { white-space: nowrap; }
+  .ar-sugerencias__boton {
+    width: 36px; height: 36px; border-radius: 50%; cursor: pointer; font-size: 1rem; line-height: 1;
+    border: 1px solid rgb(var(--color-foreground-rgb) / 0.3); background: transparent; color: inherit;
+  }
+  .ar-sugerencias__boton--si { background: #5E6B4E; border-color: #5E6B4E; color: #F6EFE2; }
+  .ar-sugerencias__boton:disabled { opacity: 0.5; cursor: wait; }
+  .ar-sugerencias__error { font-size: 0.85em; color: #a33; }
+{% endstylesheet %}
