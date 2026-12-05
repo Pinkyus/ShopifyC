@@ -8,7 +8,7 @@ en la tienda online. No imprime credenciales.
 import json
 import sys
 
-from shopify_client import ShopifyClient, ShopifyError, require_first
+from shopify_client import ShopifyClient, ShopifyError, require_first, variant_by_sku
 
 VENDOR = "Almacén Recurrente"
 
@@ -84,15 +84,13 @@ def main():
 
     results = []
     for sku, title, ptype, price, stock, tags, desc in CATALOG:
-        existing = c.graphql('query($q:String!){ productVariants(first: 5, query: $q) { nodes { id sku product { id } } } }',
-                             {"q": f"sku:{sku}"})["productVariants"]["nodes"]
-        existing = [v for v in existing if v["sku"] == sku]
+        existing = variant_by_sku(c, sku)
         if existing:
-            pid = existing[0]["product"]["id"]
+            pid = existing["product"]["id"]
             # Publicar es idempotente: arregla un producto que una corrida interrumpida dejó sin publicar.
             pub = c.graphql(PUBLISH, {"id": pid, "pub": online["id"]})["publishablePublish"]["userErrors"]
             print(f"{sku}: ya existe ({pid}), no se crea de nuevo; publicado={'sí' if not pub else pub}")
-            results.append({"sku": sku, "productId": pid, "variantId": existing[0]["id"], "skipped": True,
+            results.append({"sku": sku, "productId": pid, "variantId": existing["id"], "skipped": True,
                             **({"error": pub} if pub else {})})
             continue
         data = c.graphql(PRODUCT_SET, {"input": {

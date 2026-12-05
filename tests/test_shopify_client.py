@@ -145,5 +145,21 @@ class RequireFirstTest(unittest.TestCase):
             shopify_client.require_first((x for x in [] if x), "No encontré el menú")
 
 
+class VariantBySkuTest(unittest.TestCase):
+    def respuesta(self, *skus):
+        return {"data": {"productVariants": {"nodes": [
+            {"id": f"var-{i}", "sku": s, "product": {"id": f"prod-{i}"}} for i, s in enumerate(skus)]}}}
+
+    def test_filtra_por_sku_exacto(self):
+        # La búsqueda de Shopify puede traer primero un SKU parecido.
+        with patch("shopify_client._post", return_value=self.respuesta("CAF-0010", "caf-001", "CAF-001")):
+            v = shopify_client.variant_by_sku(cliente(), "CAF-001")
+        self.assertEqual(v["id"], "var-2")
+
+    def test_sin_coincidencia_exacta_devuelve_none(self):
+        with patch("shopify_client._post", return_value=self.respuesta("CAF-0010")):
+            self.assertIsNone(shopify_client.variant_by_sku(cliente(), "CAF-001"))
+
+
 if __name__ == "__main__":
     unittest.main()

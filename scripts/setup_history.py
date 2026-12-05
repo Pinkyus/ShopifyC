@@ -9,7 +9,7 @@ Cada pedido se crea pagado, con processedAt fijado, sin descontar inventario
 import json
 import sys
 
-from shopify_client import ShopifyClient, ShopifyError
+from shopify_client import ShopifyClient, ShopifyError, variant_by_sku
 
 EMAIL = "cliente.demo@example.com"
 PRICES = {"MER-001": 3490, "CAF-001": 12990, "FIL-001": 2490}
@@ -38,11 +38,10 @@ def get_customer(c):
 def variant_ids(c, skus):
     out = {}
     for sku in skus:
-        n = c.graphql('query($q:String!){ productVariants(first:1, query:$q){ nodes { id sku } } }',
-                      {"q": f"sku:{sku}"})["productVariants"]["nodes"]
-        if not n or n[0]["sku"] != sku:
+        v = variant_by_sku(c, sku)
+        if not v:
             raise ShopifyError(f"No encontré la variante {sku}")
-        out[sku] = n[0]["id"]
+        out[sku] = v["id"]
     return out
 
 

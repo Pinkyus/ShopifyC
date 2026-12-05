@@ -6,7 +6,7 @@ Idempotente: si ya existe un borrador con la etiqueta "prueba-paso-7", lo muestr
 import json
 import sys
 
-from shopify_client import ShopifyClient, ShopifyError, require_first
+from shopify_client import ShopifyClient, ShopifyError, require_first, variant_by_sku
 
 EMAIL = "cliente.demo@example.com"
 LINES = [("FIL-001", 2), ("CAF-001", 1), ("CHO-001", 1), ("PAN-001", 1)]
@@ -37,11 +37,10 @@ def main():
                          f"No existe el cliente {EMAIL}: corre setup_history.py primero")["id"]
     vids = {}
     for sku, _ in LINES:
-        n = c.graphql('query($q:String!){ productVariants(first:1, query:$q){ nodes { id sku } } }',
-                      {"q": f"sku:{sku}"})["productVariants"]["nodes"]
-        if not n or n[0]["sku"] != sku:
+        v = variant_by_sku(c, sku)
+        if not v:
             raise ShopifyError(f"No encontré la variante {sku}: corre setup_catalog.py primero")
-        vids[sku] = n[0]["id"]
+        vids[sku] = v["id"]
     r = c.graphql(f"""mutation($i: DraftOrderInput!){{ draftOrderCreate(input:$i){{
         draftOrder {{ {FIELDS} }} userErrors {{ field message }} }} }}""", {"i": {
         "purchasingEntity": {"customerId": cust},

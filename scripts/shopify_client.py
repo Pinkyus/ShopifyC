@@ -188,6 +188,14 @@ class ShopifyClient:
         return self.api_version
 
 
+def variant_by_sku(client, sku):
+    """Variante con ese SKU exacto, o None. La búsqueda de Shopify no es exacta: se filtra aquí."""
+    nodes = client.graphql(
+        'query($q:String!){ productVariants(first: 5, query: $q) { nodes { id sku product { id } } } }',
+        {"q": f"sku:{sku}"})["productVariants"]["nodes"]
+    return next((v for v in nodes if v["sku"] == sku), None)
+
+
 def main():
     try:
         client = ShopifyClient().authenticate()
