@@ -36,6 +36,7 @@ def main():
     c = ShopifyClient().authenticate()
     c.use_latest_version()
     ids = {}
+    errores = 0
     for title, handle, suffix, body in PAGES:
         found = c.graphql('query($q:String!){ pages(first:1, query:$q){ nodes { id handle } } }',
                           {"q": f"handle:{handle}"})["pages"]["nodes"]
@@ -51,6 +52,7 @@ def main():
             page { id title handle } userErrors { field message code } } }""", {"p": page})["pageCreate"]
         if r["userErrors"]:
             print(f"{title}: ERROR {json.dumps(r['userErrors'], ensure_ascii=False)}")
+            errores += 1
             continue
         ids[handle] = r["page"]["id"]
         print(f"{title}: creada {ids[handle]}")
@@ -71,6 +73,7 @@ def main():
             menuUpdate(id:$id, title:$t, handle:$h, items:$items){ menu { handle items { title url } } userErrors { field message code } } }""",
                       {"id": menu["id"], "t": menu["title"], "h": menu["handle"], "items": items})["menuUpdate"]
         print(f"Menú {menu['handle']}:", json.dumps(r, ensure_ascii=False))
+        return 1 if r["userErrors"] else 0
 
     # Menú principal: "Contacto" pasa a la página nueva.
     main_items = [item(i) for i in by["main-menu"]["items"]]
@@ -78,7 +81,7 @@ def main():
         if i["title"] == "Contacto" and "contacto" in ids:
             i.pop("url", None)
             i["type"], i["resourceId"] = "PAGE", ids["contacto"]
-    update(by["main-menu"], main_items)
+    errores += update(by["main-menu"], main_items)
 
     # Pie de página: las tres páginas + lo que ya había (Buscar).
     footer = [{"title": t, "type": "PAGE", "resourceId": ids[h]} for t, h, *_ in PAGES if h in ids]
@@ -86,12 +89,13 @@ def main():
     for i in footer:
         if i["title"] == "Search":
             i["title"] = "Buscar"
-    update(by["footer"], footer)
+    errores += update(by["footer"], footer)
+    return errores
 
 
 if __name__ == "__main__":
     try:
-        main()
+        sys.exit(1 if main() else 0)  # 1 si hubo userErrors
     except ShopifyError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)

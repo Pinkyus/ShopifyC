@@ -28,6 +28,7 @@ def main():
     main_menu = next(m for m in base["menus"]["nodes"] if m["handle"] == "main-menu")
 
     ids = {}
+    errores = 0
     for title, handle, column, cond, desc in COLLECTIONS:
         found = c.graphql('query($h:String!){ collectionByHandle(handle:$h){ id } }', {"h": handle})["collectionByHandle"]
         if found:
@@ -49,13 +50,15 @@ def main():
             }})["collectionCreate"]
             if r["userErrors"]:
                 print(f"{title}: ERROR {json.dumps(r['userErrors'], ensure_ascii=False)}")
+                errores += 1
                 continue
             ids[handle] = r["collection"]["id"]
             print(f"{title}: creada {ids[handle]}")
         pub = c.graphql("""mutation($id:ID!,$p:ID!){ publishablePublish(id:$id, input:[{publicationId:$p}]){
             userErrors { field message } } }""", {"id": ids[handle], "p": online})["publishablePublish"]["userErrors"]
         if pub:
-            print(f"  publicar {title}: {pub}")
+            print(f"  publicar {title}: ERROR {pub}")
+            errores += 1
 
     items = [
         {"title": "Inicio", "type": "FRONTPAGE", "url": "/"},
@@ -67,11 +70,12 @@ def main():
         menuUpdate(id:$id, title:$t, handle:$h, items:$items){ menu { items { title url } } userErrors { field message code } } }""",
         {"id": main_menu["id"], "t": main_menu["title"], "h": main_menu["handle"], "items": items})["menuUpdate"]
     print("Menú:", json.dumps(r, ensure_ascii=False))
+    return errores + (1 if r["userErrors"] else 0)
 
 
 if __name__ == "__main__":
     try:
-        main()
+        sys.exit(1 if main() else 0)  # 1 si hubo userErrors
     except ShopifyError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)

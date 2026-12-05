@@ -90,7 +90,8 @@ def main():
             # Publicar es idempotente: arregla un producto que una corrida interrumpida dejó sin publicar.
             pub = c.graphql(PUBLISH, {"id": pid, "pub": online["id"]})["publishablePublish"]["userErrors"]
             print(f"{sku}: ya existe ({pid}), no se crea de nuevo; publicado={'sí' if not pub else pub}")
-            results.append({"sku": sku, "productId": pid, "variantId": existing[0]["id"], "skipped": True})
+            results.append({"sku": sku, "productId": pid, "variantId": existing[0]["id"], "skipped": True,
+                            **({"error": pub} if pub else {})})
             continue
         data = c.graphql(PRODUCT_SET, {"input": {
             "title": title,
@@ -118,13 +119,14 @@ def main():
         pub = c.graphql(PUBLISH, {"id": p["id"], "pub": online["id"]})["publishablePublish"]["userErrors"]
         print(f"{sku}: {p['id']} {v['id']} precio={v['price']} stock={v['inventoryQuantity']} "
               f"tracked={v['inventoryItem']['tracked']} publicado={'sí' if not pub else pub}")
-        results.append({"sku": sku, "productId": p["id"], "variantId": v["id"]})
+        results.append({"sku": sku, "productId": p["id"], "variantId": v["id"], **({"error": pub} if pub else {})})
     return results
 
 
 if __name__ == "__main__":
     try:
-        main()
+        # Sale con 1 si algún producto tuvo userErrors (al crear o al publicar).
+        sys.exit(1 if any("error" in r for r in main()) else 0)
     except ShopifyError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)

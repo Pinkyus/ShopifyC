@@ -155,6 +155,8 @@ def main(theme_id):
         themeFilesUpsert(themeId:$id, files:$files){ upsertedThemeFiles { filename } userErrors { filename field message code } } }""",
                   {"id": theme_id, "files": upload})["themeFilesUpsert"]
     print(json.dumps(r, ensure_ascii=False, indent=1))
+    if r["userErrors"]:
+        raise ShopifyError("themeFilesUpsert devolvió userErrors (ver arriba)")
 
 
 if __name__ == "__main__":

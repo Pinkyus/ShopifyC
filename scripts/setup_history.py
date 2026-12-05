@@ -52,6 +52,7 @@ def main(letters):
     cust, created = get_customer(c)
     print(f"Cliente Demo: {cust} ({'creado' if created else 'ya existía'})")
     vids = variant_ids(c, PRICES)
+    errores = 0
     for letter in letters:
         tag = f"historial-{letter}"
         dup = c.graphql('query($q:String!){ orders(first:1, query:$q){ nodes { name } } }',
@@ -83,15 +84,17 @@ def main(letters):
         })["orderCreate"]
         if r["userErrors"]:
             print(f"Pedido {letter}: ERROR {json.dumps(r['userErrors'], ensure_ascii=False)}")
+            errores += 1
             continue
         o = r["order"]
         print(f"Pedido {letter}: {o['name']} {o['id']} total={o['totalPriceSet']['shopMoney']} "
               f"estado={o['displayFinancialStatus']} createdAt={o['createdAt']} processedAt={o['processedAt']}")
+    return errores
 
 
 if __name__ == "__main__":
     try:
-        main([x.upper() for x in sys.argv[1:]] or ["A"])
+        sys.exit(1 if main([x.upper() for x in sys.argv[1:]] or ["A"]) else 0)  # 1 si hubo userErrors
     except ShopifyError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
