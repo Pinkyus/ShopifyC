@@ -4,6 +4,7 @@ Correr desde la raíz del repo:  python -m unittest discover -s tests
 """
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -159,6 +160,44 @@ class VariantBySkuTest(unittest.TestCase):
     def test_sin_coincidencia_exacta_devuelve_none(self):
         with patch("shopify_client._post", return_value=self.respuesta("CAF-0010")):
             self.assertIsNone(shopify_client.variant_by_sku(cliente(), "CAF-001"))
+
+
+class ShopDomainTest(unittest.TestCase):
+    def test_acepta(self):
+        for store in ("mi-tienda", "https://mi-tienda.myshopify.com/admin", " Mi-Tienda.myshopify.com "):
+            self.assertEqual(shopify_client.shop_domain(store), "mi-tienda.myshopify.com", store)
+
+    def test_rechaza(self):
+        # Protege a dónde se envían las credenciales.
+        for store in ("evil.com/x", "a b", "x.myshopify.com.evil.com", "", "https://"):
+            with self.assertRaises(ShopifyError, msg=store):
+                shopify_client.shop_domain(store)
+
+
+class LoadEnvTest(unittest.TestCase):
+    def escribir(self, texto):
+        carpeta = tempfile.TemporaryDirectory()
+        self.addCleanup(carpeta.cleanup)
+        ruta = Path(carpeta.name) / "prueba.env"  # nunca el .env real
+        ruta.write_text(texto, encoding="utf-8-sig")
+        return ruta
+
+    def test_lee_valores_comentarios_y_comillas(self):
+        ruta = self.escribir('# comentario\n\nSHOPIFY_STORE = "mi-tienda"\n'
+                             "SHOPIFY_CLIENT_ID='id-falso'\nSHOPIFY_CLIENT_SECRET=a=b\nlinea sin igual\n")
+        env = shopify_client.load_env(ruta)
+        self.assertEqual(env["SHOPIFY_STORE"], "mi-tienda")
+        self.assertEqual(env["SHOPIFY_CLIENT_ID"], "id-falso")
+        self.assertEqual(env["SHOPIFY_CLIENT_SECRET"], "a=b")
+
+    def test_falta_un_valor(self):
+        ruta = self.escribir("SHOPIFY_STORE=mi-tienda\nSHOPIFY_CLIENT_ID=x\nSHOPIFY_CLIENT_SECRET=\n")
+        with self.assertRaisesRegex(ShopifyError, "SHOPIFY_CLIENT_SECRET"):
+            shopify_client.load_env(ruta)
+
+    def test_no_existe(self):
+        with self.assertRaises(ShopifyError):
+            shopify_client.load_env(Path(tempfile.gettempdir()) / "no-existe-prueba.env")
 
 
 if __name__ == "__main__":
