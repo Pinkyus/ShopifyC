@@ -1,6 +1,6 @@
 """Paso 1: crea el catálogo de 12 productos (una variante cada uno).
 
-Idempotente: si un SKU ya existe, no lo vuelve a crear. Activa el seguimiento de
+Idempotente: si un SKU ya existe, no lo vuelve a crear (pero sí lo publica). Activa el seguimiento de
 inventario, fija el stock en la ubicación "Shop location" y publica cada producto
 en la tienda online. No imprime credenciales.
 """
@@ -86,8 +86,11 @@ def main():
                              {"q": f"sku:{sku}"})["productVariants"]["nodes"]
         existing = [v for v in existing if v["sku"] == sku]
         if existing:
-            print(f"{sku}: ya existe ({existing[0]['product']['id']}), no se crea de nuevo")
-            results.append({"sku": sku, "productId": existing[0]["product"]["id"], "variantId": existing[0]["id"], "skipped": True})
+            pid = existing[0]["product"]["id"]
+            # Publicar es idempotente: arregla un producto que una corrida interrumpida dejó sin publicar.
+            pub = c.graphql(PUBLISH, {"id": pid, "pub": online["id"]})["publishablePublish"]["userErrors"]
+            print(f"{sku}: ya existe ({pid}), no se crea de nuevo; publicado={'sí' if not pub else pub}")
+            results.append({"sku": sku, "productId": pid, "variantId": existing[0]["id"], "skipped": True})
             continue
         data = c.graphql(PRODUCT_SET, {"input": {
             "title": title,
