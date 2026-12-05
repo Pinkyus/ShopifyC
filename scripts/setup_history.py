@@ -92,8 +92,13 @@ def main(letters):
 
 
 if __name__ == "__main__":
+    letters = [x.upper() for x in sys.argv[1:]] or ["A"]
+    unknown = [x for x in letters if x not in ORDERS]
+    if unknown:  # se valida antes de autenticar
+        print(f"Error: pedido desconocido {', '.join(unknown)}; usa {', '.join(ORDERS)}.", file=sys.stderr)
+        sys.exit(1)
     try:
-        sys.exit(1 if main([x.upper() for x in sys.argv[1:]] or ["A"]) else 0)  # 1 si hubo userErrors
+        sys.exit(1 if main(letters) else 0)  # 1 si hubo userErrors
     except ShopifyError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
