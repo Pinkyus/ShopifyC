@@ -6,7 +6,7 @@ Idempotente: si ya existe un borrador con la etiqueta "prueba-paso-7", lo muestr
 import json
 import sys
 
-from shopify_client import ShopifyClient, ShopifyError
+from shopify_client import ShopifyClient, ShopifyError, require_first, variant_by_sku
 
 EMAIL = "cliente.demo@example.com"
 LINES = [("FIL-001", 2), ("CAF-001", 1), ("CHO-001", 1), ("PAN-001", 1)]
@@ -32,14 +32,15 @@ def main():
         print("Ya existe; no se crea otro.")
         print(json.dumps(existing[0], ensure_ascii=False, indent=1))
         return
-    cust = c.graphql('query($q:String!){ customers(first:1, query:$q){ nodes { id } } }',
-                     {"q": f"email:{EMAIL}"})["customers"]["nodes"][0]["id"]
+    cust = require_first(c.graphql('query($q:String!){ customers(first:1, query:$q){ nodes { id } } }',
+                                   {"q": f"email:{EMAIL}"})["customers"]["nodes"],
+                         f"No existe el cliente {EMAIL}: corre setup_history.py primero")["id"]
     vids = {}
     for sku, _ in LINES:
-        n = c.graphql('query($q:String!){ productVariants(first:1, query:$q){ nodes { id sku } } }',
-                      {"q": f"sku:{sku}"})["productVariants"]["nodes"]
-        assert n and n[0]["sku"] == sku, sku
-        vids[sku] = n[0]["id"]
+        v = variant_by_sku(c, sku)
+        if not v:
+            raise ShopifyError(f"No encontré la variante {sku}: corre setup_catalog.py primero")
+        vids[sku] = v["id"]
     r = c.graphql(f"""mutation($i: DraftOrderInput!){{ draftOrderCreate(input:$i){{
         draftOrder {{ {FIELDS} }} userErrors {{ field message }} }} }}""", {"i": {
         "purchasingEntity": {"customerId": cust},

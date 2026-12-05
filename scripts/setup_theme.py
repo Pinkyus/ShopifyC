@@ -11,7 +11,7 @@ import json
 import re
 import sys
 
-from shopify_client import ShopifyClient, ShopifyError
+from shopify_client import ShopifyClient, ShopifyError, require_first
 
 PALETTE = {
     "background": "#F6EFE2",  # crema
@@ -79,12 +79,15 @@ def main(theme_id):
 
     # 2) Portada
     index = strip_comment(files["templates/index.json"])
-    hero_id = next(k for k, v in index["sections"].items() if v["type"] == "hero")
+    hero_id = require_first((k for k, v in index["sections"].items() if v["type"] == "hero"),
+                            "templates/index.json no tiene una sección 'hero'")
     hero = index["sections"][hero_id]
     hero["settings"].update({"background_color": COFFEE, "toggle_overlay": False, "section_height": "medium",
                              "horizontal_alignment_flex_direction_column": "flex-start"})
-    text_id = next(k for k, b in hero["blocks"].items() if b["type"] == "text")
-    btn_id = next(k for k, b in hero["blocks"].items() if b["type"] == "button")
+    text_id = require_first((k for k, b in hero["blocks"].items() if b["type"] == "text"),
+                            "La sección hero no tiene un bloque 'text'")
+    btn_id = require_first((k for k, b in hero["blocks"].items() if b["type"] == "button"),
+                           "La sección hero no tiene un bloque 'button'")
     hero["blocks"][text_id]["settings"].update({"text": "<h1>Almacén Recurrente</h1>", "type_preset": "h1",
                                                  "text_color": CREAM})
     sub = copy.deepcopy(hero["blocks"][text_id])
@@ -109,9 +112,10 @@ def main(theme_id):
                                "layout_type": "grid", "columns": 4, "max_collections": 4},
                               {"t:html_defaults.shop_by_collection": "<h3>Compra por categoría</h3>"})
 
-    plist_id = next(k for k, v in index["sections"].items() if v["type"] == "product-list")
+    plist_id = require_first((k for k, v in index["sections"].items() if v["type"] == "product-list"),
+                             "templates/index.json no tiene una sección 'product-list'")
     plist = index["sections"][plist_id]
-    plist["settings"].update({"collection": "frontpage" if False else "all", "max_products": 8})
+    plist["settings"].update({"collection": "all", "max_products": 8})
     hdr = plist["blocks"]["static-header"]["blocks"]
     for b in hdr.values():
         if b["type"] == "_product-list-text":
@@ -125,7 +129,8 @@ def main(theme_id):
 
     # 3) Pie de página
     footer_group = strip_comment(files["sections/footer-group.json"])
-    footer_id = next(k for k, v in footer_group["sections"].items() if v["type"] == "footer")
+    footer_id = require_first((k for k, v in footer_group["sections"].items() if v["type"] == "footer"),
+                              "sections/footer-group.json no tiene una sección 'footer'")
     footer = footer_group["sections"][footer_id]
     footer["settings"]["background_color"] = COFFEE
 
@@ -142,7 +147,9 @@ def main(theme_id):
     walk(footer["blocks"])
     footer["blocks"]["menu_info"] = {"type": "menu", "settings": {"menu": "footer", "heading": "Información",
                                                                    "text_color": CREAM}}
-    footer["block_order"] = footer.get("block_order", []) + ["menu_info"]
+    footer.setdefault("block_order", [])
+    if "menu_info" not in footer["block_order"]:  # idempotente: no duplicar al volver a correr
+        footer["block_order"].append("menu_info")
 
     upload = [
         {"filename": "config/settings_data.json", "body": {"type": "TEXT", "value": json.dumps(settings, ensure_ascii=False, indent=2)}},
@@ -153,6 +160,8 @@ def main(theme_id):
         themeFilesUpsert(themeId:$id, files:$files){ upsertedThemeFiles { filename } userErrors { filename field message code } } }""",
                   {"id": theme_id, "files": upload})["themeFilesUpsert"]
     print(json.dumps(r, ensure_ascii=False, indent=1))
+    if r["userErrors"]:
+        raise ShopifyError("themeFilesUpsert devolvió userErrors (ver arriba)")
 
 
 if __name__ == "__main__":

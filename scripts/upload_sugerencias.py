@@ -51,8 +51,10 @@ def main(permitir_publicado):
         {"filename": "snippets/cart-drawer.liquid", "body": {"type": "TEXT", "value": drawer}},
     ]
     r = c.graphql("""mutation($id:ID!,$files:[OnlineStoreThemeFilesUpsertFileInput!]!){ themeFilesUpsert(themeId:$id, files:$files){
-        upsertedThemeFiles { filename } userErrors { filename field message code } } }""", {"id": THEME, "files": files})
+        upsertedThemeFiles { filename } userErrors { filename field message code } } }""", {"id": THEME, "files": files})["themeFilesUpsert"]
     print(json.dumps(r, ensure_ascii=False, indent=1))
+    if r["userErrors"]:
+        raise ShopifyError("themeFilesUpsert devolvió userErrors (ver arriba)")
 
 
 if __name__ == "__main__":

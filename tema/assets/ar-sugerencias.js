@@ -11,7 +11,7 @@ import { CartLinesUpdateEvent } from '@shopify/events';
 
 const PREFIJO = 'complemento:';
 const CLAVE_DESCARTES = 'ar-sugerencias-descartadas';
-const cacheSku = new Map(); // SKU -> Promise<{variantId, titulo, precio, disponible} | null>
+const cacheSku = new Map(); // SKU -> Promise<{variantId, titulo, precio, disponible} | null (no existe)>
 
 function leerDescartes() {
   try {
@@ -62,20 +62,30 @@ function resolverSku(sku, raiz) {
       'resources[options][unavailable_products]': 'last',
     });
     const respuesta = await fetch(`${raiz}search/suggest.json?${params}`, { headers: { Accept: 'application/json' } });
-    if (!respuesta.ok) return null;
+    if (!respuesta.ok) throw new Error(`búsqueda: HTTP ${respuesta.status}`);
     const datos = await respuesta.json();
     const productos = datos?.resources?.results?.products || [];
+    let fallo = false;
     for (const encontrado of productos) {
-      const r = await fetch(`${raiz}products/${encontrado.handle}.js`, { headers: { Accept: 'application/json' } });
-      if (!r.ok) continue;
+      const r = await fetch(`${raiz}products/${encodeURIComponent(encontrado.handle)}.js`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (!r.ok) {
+        fallo = true;
+        continue;
+      }
       const producto = await r.json();
       const variante = (producto.variants || []).find((v) => (v.sku || '').toUpperCase() === clave);
       if (variante) {
         return { variantId: variante.id, titulo: producto.title, precio: variante.price, disponible: variante.available };
       }
     }
+    if (fallo) throw new Error('no se pudo verificar el SKU');
+    return null; // no encontrado confirmado: este null sí queda en caché
+  })().catch(() => {
+    cacheSku.delete(clave); // error de red o respuesta !ok: se reintenta en el próximo cálculo
     return null;
-  })().catch(() => null);
+  });
   cacheSku.set(clave, promesa);
   return promesa;
 }

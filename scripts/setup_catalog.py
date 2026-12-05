@@ -1,6 +1,6 @@
 """Paso 1: crea el catálogo de 12 productos (una variante cada uno).
 
-Idempotente: si un SKU ya existe, no lo vuelve a crear. Activa el seguimiento de
+Idempotente: si un SKU ya existe, no lo vuelve a crear (pero sí lo publica). Activa el seguimiento de
 inventario, fija el stock en la ubicación "Shop location" y publica cada producto
 en la tienda online. No imprime credenciales.
 """
@@ -8,7 +8,7 @@ en la tienda online. No imprime credenciales.
 import json
 import sys
 
-from shopify_client import ShopifyClient, ShopifyError
+from shopify_client import ShopifyClient, ShopifyError, require_first, variant_by_sku
 
 VENDOR = "Almacén Recurrente"
 
@@ -76,18 +76,22 @@ def main():
       publications(first: 10) { nodes { id name } } }""")
     if info["shop"]["currencyCode"] != "CLP":
         raise ShopifyError(f"La moneda es {info['shop']['currencyCode']}, no CLP: me detengo.")
-    location = next(l for l in info["locations"]["nodes"] if l["name"] == "Shop location")
-    online = next(p for p in info["publications"]["nodes"] if p["name"] == "Online Store")
+    location = require_first((l for l in info["locations"]["nodes"] if l["name"] == "Shop location"),
+                             "No encontré la ubicación 'Shop location'")
+    online = require_first((p for p in info["publications"]["nodes"] if p["name"] == "Online Store"),
+                           "No encontré la publicación 'Online Store'")
     print(f"Ubicación: {location['id']}  Publicación: {online['id']}")
 
     results = []
     for sku, title, ptype, price, stock, tags, desc in CATALOG:
-        existing = c.graphql('query($q:String!){ productVariants(first: 5, query: $q) { nodes { id sku product { id } } } }',
-                             {"q": f"sku:{sku}"})["productVariants"]["nodes"]
-        existing = [v for v in existing if v["sku"] == sku]
+        existing = variant_by_sku(c, sku)
         if existing:
-            print(f"{sku}: ya existe ({existing[0]['product']['id']}), no se crea de nuevo")
-            results.append({"sku": sku, "productId": existing[0]["product"]["id"], "variantId": existing[0]["id"], "skipped": True})
+            pid = existing["product"]["id"]
+            # Publicar es idempotente: arregla un producto que una corrida interrumpida dejó sin publicar.
+            pub = c.graphql(PUBLISH, {"id": pid, "pub": online["id"]})["publishablePublish"]["userErrors"]
+            print(f"{sku}: ya existe ({pid}), no se crea de nuevo; publicado={'sí' if not pub else pub}")
+            results.append({"sku": sku, "productId": pid, "variantId": existing["id"], "skipped": True,
+                            **({"error": pub} if pub else {})})
             continue
         data = c.graphql(PRODUCT_SET, {"input": {
             "title": title,
@@ -115,13 +119,14 @@ def main():
         pub = c.graphql(PUBLISH, {"id": p["id"], "pub": online["id"]})["publishablePublish"]["userErrors"]
         print(f"{sku}: {p['id']} {v['id']} precio={v['price']} stock={v['inventoryQuantity']} "
               f"tracked={v['inventoryItem']['tracked']} publicado={'sí' if not pub else pub}")
-        results.append({"sku": sku, "productId": p["id"], "variantId": v["id"]})
+        results.append({"sku": sku, "productId": p["id"], "variantId": v["id"], **({"error": pub} if pub else {})})
     return results
 
 
 if __name__ == "__main__":
     try:
-        main()
+        # Sale con 1 si algún producto tuvo userErrors (al crear o al publicar).
+        sys.exit(1 if any("error" in r for r in main()) else 0)
     except ShopifyError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
