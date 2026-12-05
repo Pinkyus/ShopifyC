@@ -115,7 +115,7 @@ def main(theme_id):
     plist_id = require_first((k for k, v in index["sections"].items() if v["type"] == "product-list"),
                              "templates/index.json no tiene una sección 'product-list'")
     plist = index["sections"][plist_id]
-    plist["settings"].update({"collection": "frontpage" if False else "all", "max_products": 8})
+    plist["settings"].update({"collection": "all", "max_products": 8})
     hdr = plist["blocks"]["static-header"]["blocks"]
     for b in hdr.values():
         if b["type"] == "_product-list-text":
