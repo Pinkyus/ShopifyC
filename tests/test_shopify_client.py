@@ -135,5 +135,15 @@ class ErroresDeRespuestaTest(unittest.TestCase):
         self.assert_sin_secretos(ctx.exception)
 
 
+class RequireFirstTest(unittest.TestCase):
+    def test_devuelve_el_primero(self):
+        self.assertEqual(shopify_client.require_first((x for x in [1, 2] if x > 1), "nada"), 2)
+        self.assertEqual(shopify_client.require_first(["a"], "nada"), "a")
+
+    def test_vacio_lanza_shopify_error_con_mensaje(self):
+        with self.assertRaisesRegex(ShopifyError, "No encontré el menú"):
+            shopify_client.require_first((x for x in [] if x), "No encontré el menú")
+
+
 if __name__ == "__main__":
     unittest.main()

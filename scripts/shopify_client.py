@@ -66,6 +66,14 @@ def shop_domain(store):
     return store
 
 
+def require_first(items, message):
+    """Primer elemento de items (lista o generador); si no hay, ShopifyError con message."""
+    found = next(iter(items), None)
+    if found is None:
+        raise ShopifyError(message)
+    return found
+
+
 def _post(url, data, headers):
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     try:

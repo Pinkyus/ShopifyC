@@ -8,7 +8,7 @@ en la tienda online. No imprime credenciales.
 import json
 import sys
 
-from shopify_client import ShopifyClient, ShopifyError
+from shopify_client import ShopifyClient, ShopifyError, require_first
 
 VENDOR = "Almacén Recurrente"
 
@@ -76,8 +76,10 @@ def main():
       publications(first: 10) { nodes { id name } } }""")
     if info["shop"]["currencyCode"] != "CLP":
         raise ShopifyError(f"La moneda es {info['shop']['currencyCode']}, no CLP: me detengo.")
-    location = next(l for l in info["locations"]["nodes"] if l["name"] == "Shop location")
-    online = next(p for p in info["publications"]["nodes"] if p["name"] == "Online Store")
+    location = require_first((l for l in info["locations"]["nodes"] if l["name"] == "Shop location"),
+                             "No encontré la ubicación 'Shop location'")
+    online = require_first((p for p in info["publications"]["nodes"] if p["name"] == "Online Store"),
+                           "No encontré la publicación 'Online Store'")
     print(f"Ubicación: {location['id']}  Publicación: {online['id']}")
 
     results = []

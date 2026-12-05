@@ -3,7 +3,7 @@
 import json
 import sys
 
-from shopify_client import ShopifyClient, ShopifyError
+from shopify_client import ShopifyClient, ShopifyError, require_first
 
 COLLECTIONS = [
     ("Despensa", "despensa", "TYPE", "despensa",
@@ -23,9 +23,12 @@ def main():
     base = c.graphql("""{ publications(first: 10) { nodes { id name } }
       pages(first: 20) { nodes { id handle } }
       menus(first: 10) { nodes { id title handle } } }""")
-    online = next(p["id"] for p in base["publications"]["nodes"] if p["name"] == "Online Store")
-    contact = next(p["id"] for p in base["pages"]["nodes"] if p["handle"] == "contact")
-    main_menu = next(m for m in base["menus"]["nodes"] if m["handle"] == "main-menu")
+    online = require_first((p["id"] for p in base["publications"]["nodes"] if p["name"] == "Online Store"),
+                           "No encontré la publicación 'Online Store'")
+    contact = require_first((p["id"] for p in base["pages"]["nodes"] if p["handle"] == "contact"),
+                            "No encontré la página con handle 'contact'")
+    main_menu = require_first((m for m in base["menus"]["nodes"] if m["handle"] == "main-menu"),
+                              "No encontré el menú 'main-menu'")
 
     ids = {}
     errores = 0
