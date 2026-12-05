@@ -1,0 +1,99 @@
+"""Pruebas offline de shopify_client: nunca tocan la red ni el .env real.
+
+Correr desde la raíz del repo:  python -m unittest discover -s tests
+"""
+
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+
+import shopify_client  # noqa: E402
+from shopify_client import ShopifyClient, ShopifyError  # noqa: E402
+
+ENV_FALSO = {
+    "SHOPIFY_STORE": "tienda-falsa",
+    "SHOPIFY_CLIENT_ID": "id-falso",
+    "SHOPIFY_CLIENT_SECRET": "secreto-falso-123",
+}
+TOKEN_FALSO = "token-falso-456"
+
+
+def cliente():
+    c = ShopifyClient(env=dict(ENV_FALSO))
+    c._token = TOKEN_FALSO  # evita authenticate()
+    return c
+
+
+def throttled(requested=100, available=40, rate=50):
+    return {
+        "errors": [{"message": "Throttled", "extensions": {"code": "THROTTLED"}}],
+        "extensions": {"cost": {"requestedQueryCost": requested,
+                                "throttleStatus": {"maximumAvailable": 1000,
+                                                   "currentlyAvailable": available,
+                                                   "restoreRate": rate}}},
+    }
+
+
+@patch("shopify_client.time.sleep")
+class ReintentosTest(unittest.TestCase):
+    def test_throttled_reintenta_y_devuelve_data(self, sleep):
+        with patch("shopify_client._post", side_effect=[throttled(), {"data": {"ok": 1}}]) as post:
+            self.assertEqual(cliente().graphql("{ shop { name } }"), {"ok": 1})
+        self.assertEqual(post.call_count, 2)
+        sleep.assert_called_once_with(1.2)  # (100 - 40) / 50
+
+    def test_throttled_sin_costo_usa_espera_corta(self, sleep):
+        sin_costo = {"errors": [{"extensions": {"code": "THROTTLED"}}]}
+        with patch("shopify_client._post", side_effect=[sin_costo, {"data": {}}]):
+            cliente().graphql("{ x }")
+        sleep.assert_called_once_with(shopify_client.ESPERA_CORTA)
+
+    def test_429_reintenta_respetando_retry_after(self, sleep):
+        e429 = ShopifyError("HTTP 429", status=429, retry_after="3")
+        with patch("shopify_client._post", side_effect=[e429, {"data": {"ok": 1}}]):
+            self.assertEqual(cliente().graphql("{ x }"), {"ok": 1})
+        sleep.assert_called_once_with(3.0)
+
+    def test_429_sin_retry_after_usa_espera_corta(self, sleep):
+        e429 = ShopifyError("HTTP 429", status=429)
+        with patch("shopify_client._post", side_effect=[e429, {"data": {}}]):
+            cliente().graphql("{ x }")
+        sleep.assert_called_once_with(shopify_client.ESPERA_CORTA)
+
+    def test_agota_intentos_throttled(self, sleep):
+        n = shopify_client.MAX_INTENTOS
+        with patch("shopify_client._post", side_effect=[throttled()] * n) as post:
+            with self.assertRaises(ShopifyError):
+                cliente().graphql("{ x }")
+        self.assertEqual(post.call_count, n)
+        self.assertEqual(sleep.call_count, n - 1)
+
+    def test_agota_intentos_429(self, sleep):
+        n = shopify_client.MAX_INTENTOS
+        e429 = ShopifyError("HTTP 429", status=429)
+        with patch("shopify_client._post", side_effect=[e429] * n) as post:
+            with self.assertRaises(ShopifyError) as ctx:
+                cliente().graphql("{ x }")
+        self.assertEqual(ctx.exception.status, 429)
+        self.assertEqual(post.call_count, n)
+
+    def test_500_no_reintenta(self, sleep):
+        with patch("shopify_client._post", side_effect=ShopifyError("HTTP 500", status=500)) as post:
+            with self.assertRaises(ShopifyError):
+                cliente().graphql("mutation { x }")
+        self.assertEqual(post.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_otro_error_graphql_no_reintenta(self, sleep):
+        with patch("shopify_client._post", return_value={"errors": [{"message": "campo inválido"}]}) as post:
+            with self.assertRaises(ShopifyError):
+                cliente().graphql("{ x }")
+        self.assertEqual(post.call_count, 1)
+        sleep.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

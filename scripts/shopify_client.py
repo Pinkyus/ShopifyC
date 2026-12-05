@@ -7,6 +7,7 @@ el token solo vive en memoria durante la ejecución.
 
 import json
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -15,10 +16,17 @@ from pathlib import Path
 ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
 # Versión desde la que se pregunta a Shopify cuál es la más reciente.
 BOOTSTRAP_VERSION = "2025-10"
+# Límites de tasa (HTTP 429 o GraphQL THROTTLED): intentos totales y esperas en segundos.
+MAX_INTENTOS = 4
+ESPERA_CORTA = 2.0
+ESPERA_MAXIMA = 60.0
 
 
 class ShopifyError(Exception):
-    pass
+    def __init__(self, message, status=None, retry_after=None):
+        super().__init__(message)
+        self.status = status  # código HTTP, si el error vino de una respuesta HTTP
+        self.retry_after = retry_after  # cabecera Retry-After, si vino
 
 
 def load_env(path=ENV_PATH):
@@ -67,9 +75,34 @@ def _post(url, data, headers):
         # El cuerpo de error de Shopify no contiene nuestras credenciales,
         # pero se recorta por si acaso.
         body = e.read().decode("utf-8", errors="replace")[:500]
-        raise ShopifyError(f"HTTP {e.code} en {urllib.parse.urlsplit(url).path}: {body}") from None
+        raise ShopifyError(f"HTTP {e.code} en {urllib.parse.urlsplit(url).path}: {body}",
+                           status=e.code, retry_after=e.headers.get("Retry-After") if e.headers else None) from None
     except urllib.error.URLError as e:
         raise ShopifyError(f"No se pudo conectar: {e.reason}") from None
+
+
+def _espera_429(retry_after):
+    try:
+        return min(max(float(retry_after), 0.0), ESPERA_MAXIMA)
+    except (TypeError, ValueError):
+        return ESPERA_CORTA
+
+
+def _espera_throttled(resp):
+    """Lo que tarda en reponerse el costo pedido, según extensions.cost.throttleStatus."""
+    try:
+        cost = resp["extensions"]["cost"]
+        status = cost["throttleStatus"]
+        falta = cost["requestedQueryCost"] - status["currentlyAvailable"]
+        return min(max(falta / status["restoreRate"], 1.0), ESPERA_MAXIMA)
+    except (KeyError, TypeError, ZeroDivisionError):
+        return ESPERA_CORTA
+
+
+def _es_throttled(errors):
+    return isinstance(errors, list) and any(
+        isinstance(e, dict) and (e.get("extensions") or {}).get("code") == "THROTTLED" for e in errors
+    )
 
 
 class ShopifyClient:
@@ -105,15 +138,28 @@ class ShopifyClient:
     def graphql(self, query, variables=None, version=None):
         if not self._token:
             self.authenticate()
-        resp = _post(
-            f"https://{self.domain}/admin/api/{version or self.api_version}/graphql.json",
-            json.dumps({"query": query, "variables": variables or {}}).encode(),
-            {
-                "Content-Type": "application/json",
-                "Accept": "application/json",
-                "X-Shopify-Access-Token": self._token,
-            },
-        )
+        # Solo se reintenta ante límites de tasa: Shopify rechazó la petición sin aplicarla.
+        # Otros errores (timeouts, 5xx) no, porque una mutación podría haberse aplicado.
+        for intento in range(1, MAX_INTENTOS + 1):
+            try:
+                resp = _post(
+                    f"https://{self.domain}/admin/api/{version or self.api_version}/graphql.json",
+                    json.dumps({"query": query, "variables": variables or {}}).encode(),
+                    {
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                        "X-Shopify-Access-Token": self._token,
+                    },
+                )
+            except ShopifyError as e:
+                if e.status != 429 or intento == MAX_INTENTOS:
+                    raise
+                time.sleep(_espera_429(e.retry_after))
+                continue
+            if _es_throttled(resp.get("errors")) and intento < MAX_INTENTOS:
+                time.sleep(_espera_throttled(resp))
+                continue
+            break
         if resp.get("errors"):
             raise ShopifyError("GraphQL: " + json.dumps(resp["errors"], ensure_ascii=False)[:800])
         return resp["data"]
