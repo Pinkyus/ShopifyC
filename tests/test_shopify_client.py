@@ -6,7 +6,7 @@ Correr desde la raíz del repo:  python -m unittest discover -s tests
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
@@ -93,6 +93,46 @@ class ReintentosTest(unittest.TestCase):
                 cliente().graphql("{ x }")
         self.assertEqual(post.call_count, 1)
         sleep.assert_not_called()
+
+
+def respuesta_http(cuerpo):
+    resp = MagicMock()
+    resp.__enter__.return_value.read.return_value = cuerpo
+    return resp
+
+
+class ErroresDeRespuestaTest(unittest.TestCase):
+    def assert_sin_secretos(self, error):
+        texto = str(error)
+        self.assertNotIn(TOKEN_FALSO, texto)
+        self.assertNotIn(ENV_FALSO["SHOPIFY_CLIENT_SECRET"], texto)
+
+    def test_cuerpo_no_json(self):
+        with patch("urllib.request.urlopen", return_value=respuesta_http(b"<html>Mantenimiento</html>")):
+            with self.assertRaises(ShopifyError) as ctx:
+                cliente().graphql("{ x }")
+        self.assertIn("no es JSON", str(ctx.exception))
+        self.assert_sin_secretos(ctx.exception)
+
+    def test_timeout_al_leer(self):
+        with patch("urllib.request.urlopen", side_effect=TimeoutError("timed out")):
+            with self.assertRaises(ShopifyError) as ctx:
+                cliente().graphql("{ x }")
+        self.assertIn("TimeoutError", str(ctx.exception))
+        self.assert_sin_secretos(ctx.exception)
+
+    def test_respuesta_sin_data(self):
+        with patch("shopify_client._post", return_value={"extensions": {}}):
+            with self.assertRaises(ShopifyError) as ctx:
+                cliente().graphql("{ x }")
+        self.assertIn("no trajo data", str(ctx.exception))
+        self.assert_sin_secretos(ctx.exception)
+
+    def test_authenticate_no_json_no_filtra_secreto(self):
+        with patch("urllib.request.urlopen", return_value=respuesta_http(b"no-json")):
+            with self.assertRaises(ShopifyError) as ctx:
+                ShopifyClient(env=dict(ENV_FALSO)).authenticate()
+        self.assert_sin_secretos(ctx.exception)
 
 
 if __name__ == "__main__":

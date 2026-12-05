@@ -79,6 +79,10 @@ def _post(url, data, headers):
                            status=e.code, retry_after=e.headers.get("Retry-After") if e.headers else None) from None
     except urllib.error.URLError as e:
         raise ShopifyError(f"No se pudo conectar: {e.reason}") from None
+    except OSError as e:  # incluye TimeoutError al leer la respuesta
+        raise ShopifyError(f"Error de red en {urllib.parse.urlsplit(url).path}: {type(e).__name__}") from None
+    except ValueError:  # JSONDecodeError o UnicodeDecodeError: p. ej. una página HTML de mantenimiento
+        raise ShopifyError(f"La respuesta de {urllib.parse.urlsplit(url).path} no es JSON válido") from None
 
 
 def _espera_429(retry_after):
@@ -162,6 +166,8 @@ class ShopifyClient:
             break
         if resp.get("errors"):
             raise ShopifyError("GraphQL: " + json.dumps(resp["errors"], ensure_ascii=False)[:800])
+        if resp.get("data") is None:
+            raise ShopifyError("La respuesta GraphQL no trajo data (campos: " + ", ".join(resp) + ")")
         return resp["data"]
 
     def use_latest_version(self):
