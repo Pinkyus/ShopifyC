@@ -142,7 +142,9 @@ def main(theme_id):
     walk(footer["blocks"])
     footer["blocks"]["menu_info"] = {"type": "menu", "settings": {"menu": "footer", "heading": "Información",
                                                                    "text_color": CREAM}}
-    footer["block_order"] = footer.get("block_order", []) + ["menu_info"]
+    footer.setdefault("block_order", [])
+    if "menu_info" not in footer["block_order"]:  # idempotente: no duplicar al volver a correr
+        footer["block_order"].append("menu_info")
 
     upload = [
         {"filename": "config/settings_data.json", "body": {"type": "TEXT", "value": json.dumps(settings, ensure_ascii=False, indent=2)}},
